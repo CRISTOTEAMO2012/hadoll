@@ -137,13 +137,7 @@ export default function Dashboard(){
   const [hasta,setHasta]=useState(hoy)
 
   const [cargando,setCargando]=useState(false)
-  // CONTROL DE JORNADA
-const [jornada,setJornada]=useState<any>(null)
-const [cargandoJornada,setCargandoJornada]=useState(false)
-const [mensajeJornada,setMensajeJornada]=useState("")
-// HISTORIAL DE CIERRES
-const [historialCierres,setHistorialCierres]=useState<any[]>([])
-const [cargandoHistorial,setCargandoHistorial]=useState(false)
+  
   const [errores,setErrores]=useState<string[]>([])
 
   const [ventas,setVentas]=useState<any[]>([])
@@ -161,60 +155,11 @@ const [cargandoHistorial,setCargandoHistorial]=useState(false)
   const [inventario,setInventario]=useState<any>({})
   const [vehiculos,setVehiculos]=useState<any[]>([])
 
-  useEffect(()=>{
-  cargarJornada()
-  cargarHistorialCierres()
-},[])
-
 useEffect(()=>{
   if(desde && hasta && desde<=hasta){
     cargarReporte()
   }
 },[desde,hasta])
-
-  // CONSULTAR ESTADO DE LA JORNADA
-async function cargarJornada(){
-
-  setCargandoJornada(true)
-
-  const {data,error} = await supabase
-    .from("control_jornada")
-    .select("*")
-    .eq("id",1)
-    .single()
-
-  if(error){
-    console.error("Error consultando jornada:",error)
-    setMensajeJornada("Error consultando jornada: "+error.message)
-  }else{
-    setJornada(data)
-    setMensajeJornada("")
-  }
-
-  setCargandoJornada(false)
-}
-
-
-// CONSULTAR HISTORIAL DE CIERRES
-async function cargarHistorialCierres(){
-
-  setCargandoHistorial(true)
-
-  const {data,error} = await supabase
-    .from("cierres_jornada")
-    .select("*")
-    .order("fecha_operativa",{ascending:false})
-
-  if(error){
-    console.error("Error consultando cierres:",error)
-    alert("Error cargando historial: "+error.message)
-  }else{
-    setHistorialCierres(data || [])
-  }
-
-  setCargandoHistorial(false)
-}
-
 
   async function cargarReporte(){
 
@@ -389,7 +334,7 @@ const ventasEnvasado = ventas.filter(
     cobros.filter(c=>c.metodo==="transferencia"),"monto"
   )
 
-  const totalEgresos=suma(egresos,"monto")
+  const totalEgresos=suma(gastos,"total")
 
   const totalOtrosIngresos=suma(ingresosOtros,"monto")
 
@@ -466,137 +411,6 @@ const ventasEnvasado = ventas.filter(
 
   const formatoDinero=(n:number)=>
     "$ "+Number(n || 0).toFixed(2)
-
-
-// GUARDAR COPIA COMPLETA DE LA JORNADA
-async function guardarCopiaJornada(): Promise<boolean>{
-
-  const reporteCompleto = {
-    fecha: jornada?.fecha_operativa || desde,
-    fecha_desde: desde,
-    fecha_hasta: hasta,
-    fecha_generacion: new Date().toISOString(),
-
-    resumen: {
-      total_ventas: totalVentas,
-      total_produccion: totalProduccion,
-      total_caja: balanceMovimientos,
-      total_egresos: totalEgresos,
-      total_prestados: totalPrestados,
-      total_vendidos: totalVendidos,
-      total_devueltos: totalDevueltos
-    },
-
-    ventas: {
-      normales: ventasNormales,
-      cortesias: ventasCortesias,
-      envasado: ventasEnvasado,
-      efectivo: ventasEfectivo,
-      transferencia: ventasTransferencia,
-      fiadas: ventasFiadas,
-      mixtas: ventasMixtas,
-      cambios_normales: cambiosNormales,
-      cambios_personalizados: cambiosPersonalizados
-    },
-
-    envases: {
-      prestados,
-      vendidos,
-      devoluciones
-    },
-
-    caja,
-    deudas,
-    produccion,
-    movimientos_vehiculos: movimientosVehiculo,
-    insumos,
-    bodega,
-    gastos,
-    inventario,
-    vehiculos
-  }
-
-  const {error} = await supabase
-    .from("cierres_jornada")
-    .insert([{
-      fecha_operativa: jornada?.fecha_operativa || desde,
-      reporte_completo: reporteCompleto,
-      total_ventas: totalVentas,
-      total_produccion: totalProduccion,
-      total_caja: balanceMovimientos
-    }])
-
-  if(error){
-  console.error(error)
-  alert("Error guardando el respaldo: "+error.message)
-  return false
-}
-
-  alert("✅ Respaldo completo de la jornada guardado correctamente.")
-  return true
-}
-
-
-async function cerrarJornada(){
-
-  if(jornada?.estado !== "abierta"){
-    alert("La jornada no está abierta.")
-    return
-  }
-
-    if(
-    desde !== jornada.fecha_operativa ||
-    hasta !== jornada.fecha_operativa
-  ){
-    alert("Selecciona la fecha operativa correcta antes de cerrar.")
-    return
-  }
-
-  // EVITAR CIERRE CON INFORMACIÓN INCOMPLETA
-if(errores.length > 0){
-  alert(
-    "No se puede cerrar la jornada. Hay módulos con errores de carga. Actualiza el reporte y verifica la información."
-  )
-  return
-}
-
-if(cargando){
-  alert("Espera a que termine de cargar el reporte.")
-  return
-}
-
-  const confirmar = confirm(
-    "¿CONFIRMAS EL CIERRE DEL DÍA?\n\nSe guardará el reporte completo y se cerrará la jornada."
-  )
-
-  if(!confirmar) return
-
-  const respaldoGuardado = await guardarCopiaJornada()
-
-  if(!respaldoGuardado) return
-
-  const {data,error} = await supabase
-    .from("control_jornada")
-    .update({
-      estado:"cerrada",
-      fecha_cierre:new Date().toISOString(),
-      actualizado_en:new Date().toISOString()
-    })
-    .eq("id",1)
-    .eq("estado","abierta")
-    .select()
-    .single()
-
-  if(error || !data){
-    alert("El reporte fue guardado, pero no se pudo cerrar la jornada. No repitas el cierre; verifica el estado.")
-    console.error(error)
-    return
-  }
-
-  setJornada(data)
-
-  alert("🔒 JORNADA CERRADA CORRECTAMENTE")
-}
 
 
   const columnasVenta=[
@@ -690,93 +504,6 @@ if(cargando){
       </div>
 
 
-{/* ESTADO DE LA JORNADA */}
-
-<div style={{
-  background:"#fff",
-  padding:"20px",
-  borderRadius:"12px",
-  marginBottom:"20px",
-  display:"flex",
-  justifyContent:"space-between",
-  alignItems:"center",
-  flexWrap:"wrap",
-  gap:"15px",
-  borderLeft:"6px solid",
-  borderLeftColor:jornada?.estado==="abierta" ? "#16a34a" : "#dc2626"
-}}>
-
-  <div>
-    <h2 style={{margin:0,fontSize:"20px"}}>
-      🔐 ESTADO DE JORNADA
-    </h2>
-
-    <p style={{
-      margin:"8px 0 0",
-      fontWeight:"bold",
-      color:jornada?.estado==="abierta" ? "#16a34a" : "#dc2626"
-    }}>
-      {cargandoJornada
-        ? "Consultando jornada..."
-        : jornada?.estado==="abierta"
-          ? "🟢 JORNADA ABIERTA"
-          : jornada?.estado==="cerrada"
-            ? "🔴 JORNADA CERRADA"
-            : "⚠️ NO SE PUDO CONSULTAR EL ESTADO"}
-    </p>
-
-    {jornada?.fecha_operativa && (
-      <p style={{margin:"6px 0 0",color:"#64748b"}}>
-        Fecha operativa: {jornada.fecha_operativa}
-      </p>
-    )}
-
-    {mensajeJornada && (
-      <p style={{color:"#dc2626",margin:"6px 0 0"}}>
-        {mensajeJornada}
-      </p>
-    )}
-  </div>
-
-  <div style={{
-    display:"flex",
-    gap:"10px",
-    flexWrap:"wrap"
-  }}>
-
-    <button
-      style={botonActualizar}
-      onClick={cargarJornada}
-      disabled={cargandoJornada}
-    >
-      🔄 Consultar estado
-    </button>
-
-    <button
-      style={{
-        background:"#dc2626",
-        color:"#fff",
-        padding:"12px 18px",
-        border:"none",
-        borderRadius:"9px",
-        cursor:"pointer",
-        fontWeight:"bold"
-      }}
-      onClick={cerrarJornada}
-      disabled={
-        cargandoJornada ||
-        jornada?.estado!=="abierta"
-      }
-    >
-      🔒 CERRAR DÍA DE TRABAJO
-    </button>
-
-  </div>
-
-</div>
-
-
-
       <div style={filtros}>
         <div>
           <label>📅 Desde</label>
@@ -819,71 +546,6 @@ if(cargando){
           {errores.map((e,i)=><p key={i}>{e}</p>)}
         </div>
       )}
-
-
-{/* HISTORIAL DE CIERRES */}
-
-<div style={{
-  background:"#fff",
-  padding:"20px",
-  borderRadius:"12px",
-  marginBottom:"25px"
-}}>
-
-  <div style={{
-    display:"flex",
-    justifyContent:"space-between",
-    alignItems:"center",
-    flexWrap:"wrap",
-    gap:"10px"
-  }}>
-    <h2>📚 HISTORIAL DE DÍAS CERRADOS</h2>
-
-    <button
-      style={botonActualizar}
-      onClick={cargarHistorialCierres}
-      disabled={cargandoHistorial}
-    >
-      🔄 Actualizar historial
-    </button>
-  </div>
-
-  {cargandoHistorial ? (
-    <p>Cargando historial...</p>
-  ) : historialCierres.length===0 ? (
-    <p>No existen jornadas cerradas todavía.</p>
-  ) : (
-    <div style={{overflowX:"auto"}}>
-      <table style={tabla}>
-        <thead>
-          <tr>
-            <th style={th}>Fecha</th>
-            <th style={th}>Hora de cierre</th>
-            <th style={th}>Ventas</th>
-            <th style={th}>Producción</th>
-            <th style={th}>Caja</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {historialCierres.map((c:any)=>(
-            <tr key={c.id}>
-              <td style={td}>{c.fecha_operativa}</td>
-              <td style={td}>
-                {new Date(c.fecha_cierre).toLocaleString("es-EC")}
-              </td>
-              <td style={td}>{formatoDinero(c.total_ventas)}</td>
-              <td style={td}>{c.total_produccion}</td>
-              <td style={td}>{formatoDinero(c.total_caja)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )}
-
-</div>
-
 
       {/* RESUMEN PRINCIPAL */}
 

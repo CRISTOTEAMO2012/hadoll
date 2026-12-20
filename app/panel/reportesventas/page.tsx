@@ -292,6 +292,72 @@ console.log(ventaSeleccionada)
 
 if(!ventaSeleccionada) return
 
+
+// TRATAMIENTO EXCLUSIVO PARA VENTAS SOLO ENVASADO
+const esSoloEnvasado =
+!String(ventaSeleccionada.origen || "").trim() &&
+!String(ventaSeleccionada.tipo_envase || "").trim()
+
+if(esSoloEnvasado){
+
+  // ELIMINAR INGRESO DE CAJA
+  if(
+    ventaSeleccionada.pago==="efectivo" ||
+    ventaSeleccionada.pago==="transferencia" ||
+    ventaSeleccionada.pago==="mixto"
+  ){
+
+    const {error:errorCaja}=await supabase
+    .from("caja")
+    .delete()
+    .eq("venta_id",ventaSeleccionada.id)
+
+    if(errorCaja){
+      alert("Error eliminando el ingreso de caja: "+errorCaja.message)
+      return
+    }
+  }
+
+  // ELIMINAR DEUDA SI FUE FIADA O MIXTA
+  if(
+    ventaSeleccionada.pago==="fiado" ||
+    ventaSeleccionada.pago==="mixto"
+  ){
+
+    const {error:errorDeuda}=await supabase
+    .from("deudas")
+    .delete()
+    .eq("venta_id",ventaSeleccionada.id)
+
+    if(errorDeuda){
+      alert("Error eliminando la deuda: "+errorDeuda.message)
+      return
+    }
+  }
+
+  // ELIMINAR LA VENTA
+  const {error:errorVenta}=await supabase
+  .from("ventas")
+  .delete()
+  .eq("id",ventaSeleccionada.id)
+
+  if(errorVenta){
+    alert("Error eliminando la venta: "+errorVenta.message)
+    return
+  }
+
+  setMensaje("✅ Venta solo envasado revertida correctamente")
+
+  setTimeout(()=>{
+    setMensaje("")
+    setMostrarConfirmacion(false)
+    setVentaSeleccionada(null)
+    generarReporte()
+  },2000)
+
+  return
+}
+
 const { data: inventarioData, error } = await supabase
 .from("inventario")
 .select("*")

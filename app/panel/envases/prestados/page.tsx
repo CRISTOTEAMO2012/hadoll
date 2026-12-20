@@ -11,6 +11,7 @@ const [resumen,setResumen]=useState<any[]>([])
 const [clienteSeleccionado,setClienteSeleccionado]=useState("")
 const [detalle,setDetalle]=useState<any[]>([])
 const [saldo,setSaldo]=useState<any>({})
+const [busquedaCliente,setBusquedaCliente]=useState("")
 const [fechaDesde,setFechaDesde]=useState("")
 const [fechaHasta,setFechaHasta]=useState("")
 const [tipoEnvaseFiltro,setTipoEnvaseFiltro]=useState("todos")
@@ -194,7 +195,13 @@ const totalGeneral = totalConLlave + totalSinLlave
 const hayConsulta =
 fechaDesde !== "" || fechaHasta !== "" || tipoEnvaseFiltro !== "todos"
 
-const resumenMostrar = hayConsulta ? resumenFiltrado : resumen
+const resumenBase = hayConsulta ? resumenFiltrado : resumen
+
+const resumenMostrar = resumenBase.filter((r:any)=>
+  (r.cliente || "")
+    .toLowerCase()
+    .includes(busquedaCliente.trim().toLowerCase())
+)
 
 // 🔥 NOMBRE BONITO
 function nombreBonito(envase:string){
@@ -486,6 +493,58 @@ onClick={exportarCliente}
 
 <h2>📊 Total por cliente</h2>
 
+<div style={{
+  background:"#fff",
+  padding:"15px",
+  borderRadius:"10px",
+  marginBottom:"15px"
+}}>
+
+  <label style={{
+    display:"block",
+    fontWeight:"bold",
+    marginBottom:"8px"
+  }}>
+    🔎 BUSCAR CLIENTE
+  </label>
+
+  <input
+    type="text"
+    value={busquedaCliente}
+    onChange={(e)=>setBusquedaCliente(e.target.value)}
+    placeholder="Escriba el nombre del cliente..."
+    style={{
+      width:"100%",
+      padding:"13px",
+      border:"2px solid #2563eb",
+      borderRadius:"8px",
+      fontSize:"16px",
+      boxSizing:"border-box"
+    }}
+  />
+
+  {busquedaCliente.trim() !== "" && resumenMostrar.length === 0 && (
+    <p style={{
+      color:"#dc2626",
+      fontWeight:"bold",
+      marginBottom:0
+    }}>
+      ❌ NO EXISTE ESE CLIENTE
+    </p>
+  )}
+
+  {busquedaCliente.trim() !== "" && resumenMostrar.length > 0 && (
+    <p style={{
+      color:"#16a34a",
+      fontWeight:"bold",
+      marginBottom:0
+    }}>
+      ✅ Cliente encontrado
+    </p>
+  )}
+
+</div>
+
 <div style={tablaContainer}>
 
 <table style={tabla}>
@@ -501,19 +560,34 @@ onClick={exportarCliente}
 
 <tbody>
 
-{resumenMostrar.map((r:any,i:number)=>(
+{resumenMostrar.length === 0 ? (
+
+<tr>
+  <td colSpan={2} style={{
+    padding:"25px",
+    textAlign:"center",
+    color:"#dc2626",
+    fontWeight:"bold"
+  }}>
+    {busquedaCliente.trim() !== ""
+      ? "❌ NO EXISTE ESE CLIENTE"
+      : "No hay clientes registrados"}
+  </td>
+</tr>
+
+) : resumenMostrar.map((r:any,i:number)=>(
 
 <tr
-key={i}
-style={{
-...fila,
-background: clienteSeleccionado===r.cliente ? "#dbeafe" : "#fff"
-}}
-onClick={()=>verDetalle(r.cliente)}
+  key={i}
+  style={{
+    ...fila,
+    background: clienteSeleccionado===r.cliente ? "#dbeafe" : "#fff"
+  }}
+  onClick={()=>verDetalle(r.cliente)}
 >
 
-<td style={td}>{r.cliente}</td>
-<td style={td}>{r.total}</td>
+  <td style={td}>{r.cliente}</td>
+  <td style={td}>{r.total}</td>
 
 </tr>
 

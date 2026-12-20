@@ -9,7 +9,7 @@ const [cliente,setCliente]=useState("")
 const [busqueda,setBusqueda]=useState("")
 const [producto,setProducto]=useState("")
 const [cantidad,setCantidad]=useState("")
-const [destino,setDestino]=useState("empresa")
+const [destino,setDestino]=useState("vehiculo1")
 const [historial,setHistorial]=useState<any[]>([])
 const [mensaje,setMensaje]=useState("")
 const [verHistorial,setVerHistorial]=useState(false)
@@ -64,54 +64,67 @@ desde += bloque
 }
 
 
-// calcular clientes que todavía tienen envases
+// CALCULAR ENVASES PENDIENTES POR CLIENTE
 
 let saldo:any={}
 
-
 movimientos.forEach((m:any)=>{
 
+const nombre=(m.cliente || "").trim()
+const envase=(m.envase || m.producto || "").toLowerCase()
+const cantidad=Number(m.cantidad || 0)
 
-if(!saldo[m.cliente]){
-
-saldo[m.cliente]=0
-
+if(!saldo[nombre]){
+saldo[nombre]={
+conLlave:0,
+sinLlave:0
+}
 }
 
+let esConLlave =
+envase.includes("con llave") ||
+envase.includes("20llave")
 
-if(
-m.tipo==="prestado" ||
-m.tipo==="inicial"
-){
+let esSinLlave =
+envase.includes("sin llave") ||
+envase.includes("20sin")
 
-saldo[m.cliente]+=Number(m.cantidad)
+if(m.tipo==="prestado" || m.tipo==="inicial"){
 
+if(esConLlave){
+saldo[nombre].conLlave+=cantidad
 }
 
+if(esSinLlave){
+saldo[nombre].sinLlave+=cantidad
+}
+
+}
 
 if(m.tipo==="devuelto"){
 
-saldo[m.cliente]-=Number(m.cantidad)
+if(esConLlave){
+saldo[nombre].conLlave-=cantidad
+}
+
+if(esSinLlave){
+saldo[nombre].sinLlave-=cantidad
+}
 
 }
 
-
 })
 
-
-// dejar solamente clientes con saldo pendiente
-
 let clientesConEnvases = Object.keys(saldo)
-.filter(nombre=>saldo[nombre]>0)
-.map(nombre=>({
-
-nombre
-
-}))
-.sort((a,b)=>
-a.nombre.localeCompare(b.nombre)
+.filter(nombre=>
+saldo[nombre].conLlave + saldo[nombre].sinLlave > 0
 )
-
+.map(nombre=>({
+nombre,
+conLlave:saldo[nombre].conLlave,
+sinLlave:saldo[nombre].sinLlave
+}))
+.sort((a,b)=>a.nombre.localeCompare(b.nombre))
 
 setClientes(clientesConEnvases)
 
@@ -358,6 +371,35 @@ Seleccionar cliente
 ))}
 
 </select>
+
+{cliente && (
+
+<div style={{
+background:"#ecfdf5",
+padding:"12px",
+borderRadius:"10px",
+border:"1px solid #bbf7d0"
+}}>
+
+<strong style={{display:"block",marginBottom:"8px"}}>
+📦 ENVASES PENDIENTES DE {cliente}
+</strong>
+
+<div style={{color:"#166534",fontWeight:"bold"}}>
+🔑 Con llave: {
+clientes.find((c:any)=>c.nombre===cliente)?.conLlave || 0
+}
+</div>
+
+<div style={{color:"#2563eb",fontWeight:"bold",marginTop:"5px"}}>
+🫙 Sin llave: {
+clientes.find((c:any)=>c.nombre===cliente)?.sinLlave || 0
+}
+</div>
+
+</div>
+
+)}
 
 {/* 🔥 SELECT IGUAL QUE REGISTRO INICIAL */}
 <select
