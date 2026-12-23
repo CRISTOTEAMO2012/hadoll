@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import { supabase } from "../../../supabase"
 export default function Cuentas(){
 
@@ -10,10 +10,18 @@ const [verHistorial,setVerHistorial]=useState(false)
 
 const [mostrarMetodo,setMostrarMetodo]=useState(false)
 const [accionPendiente,setAccionPendiente]=useState<any>(null)
+// COMPROBANTE DE TRANSFERENCIA
+const [comprobanteTransferencia,setComprobanteTransferencia] = useState<File | null>(null)
+const [mostrarComprobante,setMostrarComprobante] = useState(false)
+
+const camaraRef = useRef<HTMLInputElement>(null)
+const archivoRef = useRef<HTMLInputElement>(null)
 const [mensaje,setMensaje]=useState("")
 const [fechaDesde,setFechaDesde]=useState("")
 const [fechaHasta,setFechaHasta]=useState("")
 const [pagosFiltrados,setPagosFiltrados]=useState<any[]>([])
+const [comprobantesUrl,setComprobantesUrl]=useState<any>({})
+const [comprobanteAbierto,setComprobanteAbierto]=useState<any>({})
 const [buscandoPagos,setBuscandoPagos]=useState(false)
 const [fechaDeudaDesde,setFechaDeudaDesde]=useState("")
 const [fechaDeudaHasta,setFechaDeudaHasta]=useState("")
@@ -168,7 +176,30 @@ detalle.includes("abono deuda")
 })
 
 setPagosFiltrados(pagos)
+// 📷 RECUPERAR FOTOGRAFÍAS DE LOS COBROS
+const urls:any = {}
 
+for(const pago of pagos){
+
+  if(pago.comprobante_transferencia_path){
+
+    const { data, error } = await supabase
+      .storage
+      .from("comprobantes-transferencias")
+      .createSignedUrl(
+        pago.comprobante_transferencia_path,
+        3600
+      )
+
+    if(!error && data?.signedUrl){
+      urls[pago.id] = data.signedUrl
+    }
+
+  }
+
+}
+
+setComprobantesUrl(urls)
 setBuscandoPagos(false)
 
 }
@@ -184,7 +215,33 @@ return detalle
 .trim()
 
 }
+// 📷 SELECCIONAR FOTOGRAFÍA DEL COMPROBANTE
+function manejarArchivoComprobante(e:any){
 
+  const archivo = e.target.files?.[0]
+
+  if(!archivo) return
+
+  const tiposPermitidos = [
+    "image/jpeg",
+    "image/png",
+    "image/webp"
+  ]
+
+  if(!tiposPermitidos.includes(archivo.type)){
+    alert("Solo se permiten imágenes JPG, PNG o WEBP")
+    e.target.value = ""
+    return
+  }
+
+  if(archivo.size > 5 * 1024 * 1024){
+    alert("La fotografía no puede superar los 5 MB")
+    e.target.value = ""
+    return
+  }
+
+  setComprobanteTransferencia(archivo)
+}
 function limpiarConsultaPagos(){
 
 setFechaDesde("")
@@ -230,40 +287,76 @@ setMostrarMetodo(true)
 }
 
 // REGISTRAR EN CAJA
-async function registrarEnCaja(descripcion:any,monto:any,metodo:any){
+// REGISTRAR EN CAJA Y GUARDAR COMPROBANTE
+async function registrarEnCaja(
+  descripcion:any,
+  monto:any,
+  metodo:any,
+  archivo:any=null
+){
 
-let hoy = new Date().toLocaleDateString(
-"en-CA",
-{timeZone:"America/Guayaquil"}
-)
+  let hoy = new Date().toLocaleDateString(
+    "en-CA",
+    {timeZone:"America/Guayaquil"}
+  )
 
-const { data, error } = await supabase
-.from("caja")
-.insert([
-{
-tipo:"ingreso",
-detalle: descripcion,
-monto: Number(monto),
-fecha: hoy,
-metodo: metodo
-}
-])
-.select()
+  const { data, error } = await supabase
+    .from("caja")
+    .insert([
+      {
+        tipo:"ingreso",
+        detalle: descripcion,
+        monto: Number(monto),
+        fecha: hoy,
+        metodo: metodo
+      }
+    ])
+    .select()
 
-if(error){
+  if(error){
+    console.log(error)
+    alert("Error guardando en caja")
+    return
+  }
 
-console.log(error)
+  if(metodo === "transferencia" && archivo && data?.[0]?.id){
 
-alert("Error guardando en caja")
+    const extension = archivo.name.split(".").pop() || "jpg"
+    const nombreArchivo = `${Date.now()}.${extension}`
+    const rutaComprobante = `cobros/${data[0].id}/${nombreArchivo}`
 
-return
+    const { error: errorSubida } = await supabase
+      .storage
+      .from("comprobantes-transferencias")
+      .upload(rutaComprobante,archivo,{
+        contentType:archivo.type,
+        upsert:false
+      })
 
-}
-console.log("CAJA OK",data)
+    if(errorSubida){
+      console.log("Error subiendo comprobante:",errorSubida)
+    }else{
+
+      const { error: errorActualizar } = await supabase
+        .from("caja")
+        .update({
+          comprobante_transferencia_path:rutaComprobante
+        })
+        .eq("id",data[0].id)
+
+      if(errorActualizar){
+        console.log("Error guardando ruta:",errorActualizar)
+      }
+
+    }
+
+  }
+
+  console.log("CAJA OK",data)
 }
 
 // COBRAR TODO
-async function cobrarTodo(cliente:any,metodo:any){
+async function cobrarTodo(cliente:any,metodo:any,archivo:any=null){
 
 let hoy = new Date().toLocaleDateString("en-CA",{timeZone:"America/Guayaquil"})
 
@@ -288,9 +381,10 @@ estado:"pagado"
 
 }
 await registrarEnCaja(
-`Cobro total deuda ${cliente}`,
-totalCobro,
-metodo
+  `Cobro total deuda ${cliente}`,
+  totalCobro,
+  metodo,
+  archivo
 )
 
 await cargar()
@@ -306,7 +400,7 @@ setMensaje("")
 }
 
 // COBRAR ITEM
-async function cobrarItem(index:any,metodo:any){
+async function cobrarItem(index:any,metodo:any,archivo:any=null){
 
 let deuda:any = deudas[index]
 
@@ -329,9 +423,10 @@ return
 
 }
 await registrarEnCaja(
-`Cobro deuda ${deuda.cliente}`,
-deuda.monto,
-metodo
+  `Cobro deuda ${deuda.cliente}`,
+  deuda.monto,
+  metodo,
+  archivo
 )
 
 await cargar()
@@ -345,7 +440,7 @@ setMensaje("")
 }
 
 // ABONAR
-async function abonarDeuda(index:any,metodo:any){
+async function abonarDeuda(index:any,metodo:any,archivo:any=null){
 
 let monto:any = prompt("Ingrese valor a abonar")
 
@@ -400,9 +495,10 @@ return
 }
 
 await registrarEnCaja(
-`Abono deuda ${deuda.cliente}`,
-montoNumero,
-metodo
+  `Abono deuda ${deuda.cliente}`,
+  montoNumero,
+  metodo,
+  archivo
 )
 
 await cargar()
@@ -463,8 +559,13 @@ style={{
 background:"#2563eb"
 }}
 onClick={()=>{
-accionPendiente("transferencia")
-setMostrarMetodo(false)
+  setMostrarMetodo(false)
+  setComprobanteTransferencia(null)
+
+  if(camaraRef.current) camaraRef.current.value=""
+  if(archivoRef.current) archivoRef.current.value=""
+
+  setMostrarComprobante(true)
 }}
 >
 🏦 Transferencia
@@ -482,6 +583,86 @@ Cancelar
 </div>
 
 )}
+
+{/* MODAL COMPROBANTE */}
+{mostrarComprobante && (
+
+  <div style={overlayMensaje}>
+
+    <div style={modalMetodo}>
+
+      <h3>📷 Comprobante de transferencia</h3>
+
+      <input
+        ref={camaraRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        capture="environment"
+        style={{display:"none"}}
+        onChange={manejarArchivoComprobante}
+      />
+
+      <input
+        ref={archivoRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        style={{display:"none"}}
+        onChange={manejarArchivoComprobante}
+      />
+
+      <button
+        style={botonMetodo}
+        onClick={()=>camaraRef.current?.click()}
+      >
+        📸 Tomar fotografía
+      </button>
+
+      <button
+        style={{...botonMetodo,background:"#2563eb"}}
+        onClick={()=>archivoRef.current?.click()}
+      >
+        🖼️ Subir desde mi dispositivo
+      </button>
+
+      {comprobanteTransferencia && (
+        <p style={{color:"#166534",fontWeight:"bold"}}>
+          ✅ {comprobanteTransferencia.name}
+        </p>
+      )}
+
+      <p style={{fontSize:"13px"}}>
+        Puedes continuar sin fotografía.
+      </p>
+
+      <button
+        style={botonMetodo}
+        onClick={()=>{
+          setMostrarComprobante(false)
+          if(accionPendiente){
+            accionPendiente("transferencia",comprobanteTransferencia)
+          }
+        }}
+      >
+        Continuar con el cobro
+      </button>
+
+      <button
+        style={botonCancelar}
+        onClick={()=>{
+          setMostrarComprobante(false)
+          setComprobanteTransferencia(null)
+          setAccionPendiente(null)
+        }}
+      >
+        Cancelar
+      </button>
+
+    </div>
+
+  </div>
+
+)}
+
 
 <div style={{
 display:"flex",
@@ -624,8 +805,8 @@ style={{cursor:"pointer"}}
 style={boton}
 onClick={()=>
 abrirMetodo(
-(metodo:any)=>
-cobrarTodo(cliente,metodo)
+(metodo:any,archivo:any)=>
+cobrarTodo(cliente,metodo,archivo)
 )
 }
 >
@@ -673,8 +854,8 @@ onClick={()=>setClienteActivo(null)}
 style={boton}
 onClick={()=>
 abrirMetodo(
-(metodo:any)=>
-cobrarItem(d.index,metodo)
+(metodo:any,archivo:any)=>
+cobrarItem(d.index,metodo,archivo)
 )
 }
 >
@@ -685,8 +866,8 @@ Cobrar
 style={{...boton,background:"#f59e0b"}}
 onClick={()=>
 abrirMetodo(
-(metodo:any)=>
-abonarDeuda(d.index,metodo)
+(metodo:any,archivo:any)=>
+abonarDeuda(d.index,metodo,archivo)
 )
 }
 >
@@ -826,7 +1007,73 @@ onClick={limpiarConsultaPagos}
 </td>
 
 <td style={td}>
-{p.metodo || "-"}
+  <div>{p.metodo || "-"}</div>
+
+  {p.metodo === "transferencia" &&
+   p.comprobante_transferencia_path && (
+
+    <div style={{marginTop:"8px"}}>
+
+      <button
+        type="button"
+        onClick={()=>{
+          setComprobanteAbierto((anterior:any)=>({
+            ...anterior,
+            [p.id]: !anterior[p.id]
+          }))
+        }}
+        style={{
+          background: comprobanteAbierto[p.id] ? "#64748b" : "#2563eb",
+          color:"#fff",
+          border:"none",
+          padding:"7px 10px",
+          borderRadius:"7px",
+          cursor:"pointer",
+          fontWeight:"bold"
+        }}
+      >
+        {comprobanteAbierto[p.id]
+          ? "🔼 Ocultar comprobante"
+          : "📷 Ver comprobante"}
+      </button>
+
+      {comprobanteAbierto[p.id] && (
+
+        <div style={{
+          marginTop:"8px",
+          padding:"10px",
+          background:"#eff6ff",
+          borderRadius:"8px",
+          border:"1px solid #93c5fd"
+        }}>
+
+          {comprobantesUrl[p.id] ? (
+
+            <img
+              src={comprobantesUrl[p.id]}
+              alt="Comprobante de transferencia"
+              style={{
+                width:"100%",
+                maxWidth:"300px",
+                maxHeight:"300px",
+                objectFit:"contain",
+                borderRadius:"8px"
+              }}
+            />
+
+          ) : (
+
+            <p>Fotografía no disponible.</p>
+
+          )}
+
+        </div>
+
+      )}
+
+    </div>
+
+  )}
 </td>
 
 <td style={td}>

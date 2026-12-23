@@ -10,6 +10,98 @@ function fechaEcuador(){
   })
 }
 
+function Comprobante({ruta}:any){
+
+  const [abierto,setAbierto]=useState(false)
+  const [url,setUrl]=useState("")
+  const [cargando,setCargando]=useState(false)
+
+  async function mostrarComprobante(){
+
+    if(abierto){
+      setAbierto(false)
+      return
+    }
+
+    if(url){
+      setAbierto(true)
+      return
+    }
+
+    if(!ruta) return
+
+    setCargando(true)
+
+    const {data,error}=await supabase
+      .storage
+      .from("comprobantes-transferencias")
+      .createSignedUrl(ruta,3600)
+
+    setCargando(false)
+
+    if(error || !data?.signedUrl){
+      alert("No se pudo cargar el comprobante")
+      console.error("Error cargando comprobante:",error)
+      return
+    }
+
+    setUrl(data.signedUrl)
+    setAbierto(true)
+  }
+
+  if(!ruta) return null
+
+  return(
+    <div style={{marginTop:"7px"}}>
+
+      <button
+        onClick={mostrarComprobante}
+        style={{
+          background:"#dbeafe",
+          color:"#1d4ed8",
+          border:"1px solid #93c5fd",
+          borderRadius:"7px",
+          padding:"6px 10px",
+          cursor:"pointer",
+          fontWeight:"bold",
+          fontSize:"12px"
+        }}
+      >
+        {cargando
+          ? "⏳ Cargando..."
+          : abierto
+            ? "📎 Ocultar comprobante"
+            : "📎 Ver comprobante"
+        }
+      </button>
+
+      {abierto && url && (
+        <div style={{
+          marginTop:"9px",
+          padding:"8px",
+          background:"#eff6ff",
+          border:"1px solid #bfdbfe",
+          borderRadius:"9px"
+        }}>
+          <img
+            src={url}
+            alt="Comprobante de transferencia"
+            style={{
+              display:"block",
+              maxWidth:"260px",
+              maxHeight:"260px",
+              width:"100%",
+              objectFit:"contain",
+              borderRadius:"7px"
+            }}
+          />
+        </div>
+      )}
+
+    </div>
+  )
+}
+
 async function leerTabla(tabla:string, desde:string, hasta:string){
   let registros:any[] = []
   let inicio = 0
@@ -413,14 +505,24 @@ const ventasEnvasado = ventas.filter(
     "$ "+Number(n || 0).toFixed(2)
 
 
-  const columnasVenta=[
-    {nombre:"Cliente",valor:(v:any)=>v.cliente},
+  
+const columnasVenta=[
+    {
+      nombre:"Cliente",
+      valor:(v:any)=>(
+        <div>
+          <div>{v.cliente}</div>
+          <Comprobante ruta={v.comprobante_transferencia_path}/>
+        </div>
+      )
+    },
     {nombre:"Producto",valor:(v:any)=>v.producto},
     {nombre:"Cantidad",valor:(v:any)=>v.cantidad},
     {nombre:"Total",valor:(v:any)=>formatoDinero(v.total)},
     {nombre:"Pago",valor:(v:any)=>v.pago},
     {nombre:"Origen",valor:(v:any)=>v.origen}
-  ]
+]
+
 
   const columnasEnvase=[
     {nombre:"Cliente",valor:(v:any)=>v.cliente},
@@ -429,12 +531,22 @@ const ventasEnvasado = ventas.filter(
     {nombre:"Fecha",valor:(v:any)=>v.fecha}
   ]
 
-  const columnasCaja=[
-    {nombre:"Detalle",valor:(v:any)=>v.detalle},
+ 
+const columnasCaja=[
+    {
+      nombre:"Detalle",
+      valor:(v:any)=>(
+        <div>
+          <div>{v.detalle}</div>
+          <Comprobante ruta={v.comprobante_transferencia_path}/>
+        </div>
+      )
+    },
     {nombre:"Método",valor:(v:any)=>v.metodo},
     {nombre:"Monto",valor:(v:any)=>formatoDinero(v.monto)},
     {nombre:"Fecha",valor:(v:any)=>v.fecha}
-  ]
+]
+
 
   const columnasProduccion=[
     {nombre:"Producto",valor:(v:any)=>v.producto},
@@ -719,17 +831,29 @@ const ventasEnvasado = ventas.filter(
         ]}
       />
 
-      <Tabla
-        titulo="💵 Cobros y abonos de deudas realizados"
-        datos={cobros}
-        columnas={[
-          {nombre:"Cliente",valor:(v:any)=>(v.detalle || "").replace(/Cobro total deuda |Cobro deuda |Abono deuda /i,"").trim()},
-          {nombre:"Detalle",valor:(v:any)=>v.detalle},
-          {nombre:"Método",valor:(v:any)=>v.metodo},
-          {nombre:"Monto cobrado",valor:(v:any)=>formatoDinero(v.monto)},
-          {nombre:"Fecha",valor:(v:any)=>v.fecha}
-        ]}
-      />
+      
+<Tabla
+  titulo="💵 Cobros y abonos de deudas realizados"
+  datos={cobros}
+  columnas={[
+    {
+      nombre:"Cliente",
+      valor:(v:any)=>(
+        <div>
+          <div>
+            {(v.detalle || "").replace(/Cobro total deuda |Cobro deuda |Abono deuda /i,"").trim()}
+          </div>
+          <Comprobante ruta={v.comprobante_transferencia_path}/>
+        </div>
+      )
+    },
+    {nombre:"Detalle",valor:(v:any)=>v.detalle},
+    {nombre:"Método",valor:(v:any)=>v.metodo},
+    {nombre:"Monto cobrado",valor:(v:any)=>formatoDinero(v.monto)},
+    {nombre:"Fecha",valor:(v:any)=>v.fecha}
+  ]}
+/>
+
 
       {/* CAJA */}
 
@@ -744,13 +868,23 @@ const ventasEnvasado = ventas.filter(
         <Card titulo="Egresos" valor={formatoDinero(totalEgresos)} color="#dc2626"/>
       </div>
 
-      <Tabla titulo="📋 Todos los movimientos de caja" datos={caja} columnas={[
-        {nombre:"Tipo",valor:(v:any)=>v.tipo},
-        {nombre:"Detalle",valor:(v:any)=>v.detalle},
-        {nombre:"Método",valor:(v:any)=>v.metodo},
-        {nombre:"Monto",valor:(v:any)=>formatoDinero(v.monto)},
-        {nombre:"Fecha",valor:(v:any)=>v.fecha}
-      ]}/>
+      
+<Tabla titulo="📋 Todos los movimientos de caja" datos={caja} columnas={[
+  {nombre:"Tipo",valor:(v:any)=>v.tipo},
+  {
+    nombre:"Detalle",
+    valor:(v:any)=>(
+      <div>
+        <div>{v.detalle}</div>
+        <Comprobante ruta={v.comprobante_transferencia_path}/>
+      </div>
+    )
+  },
+  {nombre:"Método",valor:(v:any)=>v.metodo},
+  {nombre:"Monto",valor:(v:any)=>formatoDinero(v.monto)},
+  {nombre:"Fecha",valor:(v:any)=>v.fecha}
+]}/>
+
 
       {/* PRODUCCION */}
 

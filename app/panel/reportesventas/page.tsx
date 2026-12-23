@@ -40,6 +40,8 @@ const [filtroEnvase,setFiltroEnvase]=useState("")
 const [filtroPago,setFiltroPago]=useState("")
 const [filtroOrigen,setFiltroOrigen]=useState("")
 const [filtroProducto,setFiltroProducto]=useState("")
+const [comprobantesUrl,setComprobantesUrl]=useState<any>({})
+const [comprobanteAbierto,setComprobanteAbierto]=useState<any>({})
 useEffect(()=>{
 generarReporte()
 },[fechaInicio,fechaFin,ciudadFiltro])
@@ -179,6 +181,39 @@ if(!fechaInicio || !fechaFin) return false
 return v.fecha >= fechaInicio && v.fecha <= fechaFin
 })
 
+// 📷 RECUPERAR FOTOGRAFÍAS DE TRANSFERENCIAS
+const nuevasUrl:any = {}
+
+const ventasConComprobante = filtradas.filter(
+  v =>
+    (v.pago === "transferencia" || v.pago === "mixto") &&
+    v.comprobante_transferencia_path
+)
+
+for (const v of ventasConComprobante) {
+
+  try {
+
+    const { data, error } = await supabase
+      .storage
+      .from("comprobantes-transferencias")
+      .createSignedUrl(
+        v.comprobante_transferencia_path,
+        3600
+      )
+
+    if (!error && data?.signedUrl) {
+      nuevasUrl[v.id] = data.signedUrl
+    }
+
+  } catch (error) {
+    console.error("Error recuperando fotografía:", error)
+  }
+
+}
+
+setComprobantesUrl(nuevasUrl)
+
 setVentasDia(filtradas)
 console.log("VENTAS DEL DIA:", filtradas)
 // 🔹 RECORRER VENTAS
@@ -284,7 +319,25 @@ value:valor
 
 setDataPastel(dataP)
 }
+// 🗑️ ELIMINAR COMPROBANTE DE UNA VENTA REVERTIDA
+async function eliminarComprobanteVenta(venta:any){
 
+  const ruta = venta?.comprobante_transferencia_path
+
+  if(!ruta) return true
+
+  const { error } = await supabase
+    .storage
+    .from("comprobantes-transferencias")
+    .remove([ruta])
+
+  if(error){
+    console.error("Error eliminando comprobante:",error)
+    return false
+  }
+
+  return true
+}
 async function revertirVenta(){
 
 console.log("REVERTIR INICIADO")
@@ -345,7 +398,13 @@ if(esSoloEnvasado){
     alert("Error eliminando la venta: "+errorVenta.message)
     return
   }
+// 🗑️ ELIMINAR FOTO DEL COMPROBANTE
+const comprobanteEliminado =
+  await eliminarComprobanteVenta(ventaSeleccionada)
 
+if(!comprobanteEliminado){
+  console.log("La venta se revirtió, pero no se pudo eliminar su fotografía.")
+}
   setMensaje("✅ Venta solo envasado revertida correctamente")
 
   setTimeout(()=>{
@@ -535,7 +594,13 @@ await supabase
 .eq("venta_id",ventaSeleccionada.id)
 
 }
+// 🗑️ ELIMINAR FOTO DEL COMPROBANTE
+const comprobanteEliminado =
+  await eliminarComprobanteVenta(ventaSeleccionada)
 
+if(!comprobanteEliminado){
+  console.log("La venta se revirtió, pero no se pudo eliminar su fotografía.")
+}
 // ELIMINAR LA VENTA
 
 const { error:errorVenta } = await supabase
@@ -1039,6 +1104,78 @@ Cantidad: {v.cantidad}
 <div>
 💳 Pago: {v.pago || "-"}
 </div>
+
+{(v.pago === "transferencia" || v.pago === "mixto") &&
+  v.comprobante_transferencia_path && (
+
+  <div style={{
+    width:"100%",
+    marginTop:"8px"
+  }}>
+
+    <button
+      type="button"
+      onClick={()=>{
+        setComprobanteAbierto((anterior:any)=>({
+          ...anterior,
+          [v.id]: !anterior[v.id]
+        }))
+      }}
+      style={{
+        background: comprobanteAbierto[v.id] ? "#64748b" : "#2563eb",
+        color:"#fff",
+        border:"none",
+        padding:"9px 14px",
+        borderRadius:"8px",
+        cursor:"pointer",
+        fontWeight:"bold"
+      }}
+    >
+      {comprobanteAbierto[v.id]
+        ? "🔼 Ocultar comprobante"
+        : "📷 Ver comprobante"}
+    </button>
+
+    {comprobanteAbierto[v.id] && (
+
+      <div style={{
+        width:"100%",
+        marginTop:"10px",
+        padding:"12px",
+        background:"#eff6ff",
+        borderRadius:"10px",
+        border:"1px solid #93c5fd"
+      }}>
+
+        {comprobantesUrl[v.id] ? (
+
+          <img
+            src={comprobantesUrl[v.id]}
+            alt="Comprobante de transferencia"
+            style={{
+              width:"100%",
+              maxWidth:"350px",
+              maxHeight:"350px",
+              objectFit:"contain",
+              display:"block",
+              borderRadius:"8px",
+              background:"#fff"
+            }}
+          />
+
+        ) : (
+
+          <p>Fotografía no disponible.</p>
+
+        )}
+
+      </div>
+
+    )}
+
+  </div>
+
+)}
 
 <button
 style={botonEliminar}

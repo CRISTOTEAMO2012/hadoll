@@ -1,6 +1,6 @@
 "use client"
 
-import {useState,useEffect} from "react"
+import {useState,useEffect,useRef} from "react"
 import { supabase } from "../../../../supabase"
 
 export default function VentaSoloEnvasado(){
@@ -18,6 +18,11 @@ const [pago,setPago]=useState("efectivo")
 
 const [abono,setAbono]=useState("")
 const [metodoMixto,setMetodoMixto]=useState("efectivo")
+// COMPROBANTE DE TRANSFERENCIA
+const [comprobanteTransferencia,setComprobanteTransferencia] = useState<File | null>(null)
+
+const camaraRef = useRef<HTMLInputElement>(null)
+const archivoRef = useRef<HTMLInputElement>(null)
 
 const [mensaje,setMensaje]=useState("")
 const [guardando,setGuardando]=useState(false)
@@ -103,6 +108,34 @@ timeZone:"America/Guayaquil"
 }
 )
 
+}
+
+// 📷 SELECCIONAR FOTOGRAFÍA DEL COMPROBANTE
+function manejarArchivoComprobante(e:any){
+
+  const archivo = e.target.files?.[0]
+
+  if(!archivo) return
+
+  const tiposPermitidos = [
+    "image/jpeg",
+    "image/png",
+    "image/webp"
+  ]
+
+  if(!tiposPermitidos.includes(archivo.type)){
+    alert("Solo se permiten imágenes JPG, PNG o WEBP")
+    e.target.value = ""
+    return
+  }
+
+  if(archivo.size > 5 * 1024 * 1024){
+    alert("La fotografía no puede superar los 5 MB")
+    e.target.value = ""
+    return
+  }
+
+  setComprobanteTransferencia(archivo)
 }
 
 
@@ -198,6 +231,49 @@ return
 
 
 const ventaId = ventaCreada.id
+// 📷 GUARDAR COMPROBANTE DE TRANSFERENCIA
+if (
+  (pago === "transferencia" ||
+   (pago === "mixto" && metodoMixto === "transferencia")) &&
+  comprobanteTransferencia
+) {
+
+  const extension = comprobanteTransferencia.name.split(".").pop() || "jpg"
+
+  const nombreArchivo = `${Date.now()}.${extension}`
+
+  const rutaComprobante = `ventas/${ventaId}/${nombreArchivo}`
+
+  const { error: errorSubida } = await supabase
+    .storage
+    .from("comprobantes-transferencias")
+    .upload(
+      rutaComprobante,
+      comprobanteTransferencia,
+      {
+        contentType: comprobanteTransferencia.type,
+        upsert: false
+      }
+    )
+
+  if (errorSubida) {
+    console.log("Error subiendo comprobante:", errorSubida)
+  } else {
+
+    const { error: errorActualizar } = await supabase
+      .from("ventas")
+      .update({
+        comprobante_transferencia_path: rutaComprobante
+      })
+      .eq("id", ventaId)
+
+    if (errorActualizar) {
+      console.log("Error guardando ruta del comprobante:", errorActualizar)
+    }
+
+  }
+
+}
 
 
 // =================================================
@@ -422,6 +498,16 @@ setPrecio("")
 
 setPago("efectivo")
 
+setComprobanteTransferencia(null)
+
+if(camaraRef.current){
+  camaraRef.current.value = ""
+}
+
+if(archivoRef.current){
+  archivoRef.current.value = ""
+}
+
 setAbono("")
 
 setMetodoMixto("efectivo")
@@ -556,8 +642,13 @@ placeholder="Precio"
 
 
 <button
-style={pago==="efectivo" ? botonActivo : botonIcono}
-onClick={()=>setPago("efectivo")}
+  style={pago==="efectivo" ? botonActivo : botonIcono}
+  onClick={()=>{
+    setPago("efectivo")
+    setComprobanteTransferencia(null)
+    if(camaraRef.current) camaraRef.current.value=""
+    if(archivoRef.current) archivoRef.current.value=""
+  }}
 >
 
 💵 Efectivo
@@ -576,8 +667,13 @@ onClick={()=>setPago("transferencia")}
 
 
 <button
-style={pago==="fiado" ? botonActivo : botonIcono}
-onClick={()=>setPago("fiado")}
+  style={pago==="fiado" ? botonActivo : botonIcono}
+  onClick={()=>{
+    setPago("fiado")
+    setComprobanteTransferencia(null)
+    if(camaraRef.current) camaraRef.current.value=""
+    if(archivoRef.current) archivoRef.current.value=""
+  }}
 >
 
 📒 Fiado
@@ -586,8 +682,13 @@ onClick={()=>setPago("fiado")}
 
 
 <button
-style={pago==="mixto" ? botonActivo : botonIcono}
-onClick={()=>setPago("mixto")}
+  style={pago==="mixto" ? botonActivo : botonIcono}
+  onClick={()=>{
+    setPago("mixto")
+    setComprobanteTransferencia(null)
+    if(camaraRef.current) camaraRef.current.value=""
+    if(archivoRef.current) archivoRef.current.value=""
+  }}
 >
 
 ⚖️ Mixto
@@ -613,9 +714,19 @@ placeholder="Valor abonado"
 
 
 <select
-style={input}
-value={metodoMixto}
-onChange={(e)=>setMetodoMixto(e.target.value)}
+  style={input}
+  value={metodoMixto}
+  onChange={(e)=>{
+    const nuevoMetodo = e.target.value
+    setMetodoMixto(nuevoMetodo)
+
+    if(nuevoMetodo === "efectivo"){
+      setComprobanteTransferencia(null)
+
+      if(camaraRef.current) camaraRef.current.value=""
+      if(archivoRef.current) archivoRef.current.value=""
+    }
+  }}
 >
 
 <option value="efectivo">
@@ -633,7 +744,77 @@ Transferencia
 
 )}
 
+{(pago === "transferencia" ||
+  (pago === "mixto" && metodoMixto === "transferencia")) && (
 
+  <div style={{
+    border:"1px solid #93c5fd",
+    background:"#eff6ff",
+    padding:"15px",
+    borderRadius:"10px",
+    display:"flex",
+    flexDirection:"column",
+    gap:"12px"
+  }}>
+
+    <h3 style={{margin:0}}>
+      📷 Comprobante de transferencia
+    </h3>
+
+    <input
+      ref={camaraRef}
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      capture="environment"
+      style={{display:"none"}}
+      onChange={manejarArchivoComprobante}
+    />
+
+    <input
+      ref={archivoRef}
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      style={{display:"none"}}
+      onChange={manejarArchivoComprobante}
+    />
+
+    <button
+      type="button"
+      style={botonIcono}
+      onClick={()=>camaraRef.current?.click()}
+    >
+      📸 Tomar fotografía
+    </button>
+
+    <button
+      type="button"
+      style={botonIcono}
+      onClick={()=>archivoRef.current?.click()}
+    >
+      🖼️ Subir desde mi dispositivo
+    </button>
+
+    {comprobanteTransferencia && (
+      <p style={{
+        color:"#166534",
+        fontWeight:"bold",
+        overflowWrap:"anywhere"
+      }}>
+        ✅ {comprobanteTransferencia.name}
+      </p>
+    )}
+
+    <p style={{
+      fontSize:"13px",
+      color:"#475569",
+      margin:0
+    }}>
+      Puedes continuar sin fotografía.
+    </p>
+
+  </div>
+
+)}
 <div style={resumenVenta}>
 
 
